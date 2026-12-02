@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: studyml-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: QDRANT_URL
+        sync: false
+      - key: QDRANT_API_KEY
+        sync: false
+      - key: RATE_LIMIT_BYPASS_TOKEN
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: "https://studyml-live.vercel.app,https://frontend-seven-eta-87.vercel.app,https://studyml.vercel.app,http://localhost:5173,http://localhost:3000"

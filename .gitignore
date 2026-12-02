@@ -1,0 +1,38 @@
+# =====================================================================
+# StudyML Root Git Ignore Configuration
+# =====================================================================
+
+# Institutional Curriculum & Documentation Shields (Phase 5 Mandatory Invariant)
+docs/
+DJSCE_AIML_Syllabus/
+AI_HANDOFF.md
+CHANGELOG.md
+ROADMAP.md
+
+# Environment & Secrets
+.env
+*.log
+
+# Caches & Runtime Builds
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+dist/
+build/
+.venv/
+
+# Vector Storage & Archival Artifacts
+qdrant_storage/
+backend/qdrant_storage/
+archive/
+.backup_notes/
+**/archive/
+**/.backup_notes/
+
+# Raw Heavy Downloads, Archives & Scanned PDFs (GitHub 100MB limit protection)
+PYQ_Other/
+**/PYQ_Other/
+*.zip
+*.crdownload
+*.pdf

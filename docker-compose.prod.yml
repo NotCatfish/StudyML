@@ -1,0 +1,127 @@
+# =====================================================================
+# StudyML Production 50k Concurrency Distributed Topology
+# Location: docker-compose.prod.yml
+# =====================================================================
+version: "3.9"
+
+services:
+  # 1. Edge Reverse Proxy & Load Balancer (Cloudflare / NGINX Epoll)
+  edge_proxy:
+    image: nginx:alpine
+    container_name: studyml-edge-proxy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.prod.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api_gateway
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 2G
+
+  # 2. Horizontally Scaled Stateless API Gateways (FastAPI + uvloop)
+  api_gateway:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: studyml-gateway:latest
+    restart: always
+    environment:
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@pgbouncer:6432/studyml
+      - REDIS_URL=redis://redis:6379/0
+      - QDRANT_URL=http://qdrant:6333
+      - TRITON_INFERENCE_URL=http://triton_inference:8000
+      - INFERENCE_BATCH_SIZE=64
+    depends_on:
+      - pgbouncer
+      - redis
+      - qdrant
+    deploy:
+      replicas: 16
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+
+  # 3. Connection Multiplexer (PgBouncer in Transaction Pooling Mode)
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    container_name: studyml-pgbouncer
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=${POSTGRES_PASSWORD}
+      - DB_NAME=studyml
+      - POOL_MODE=transaction
+      - MAX_CLIENT_CONN=50000
+      - DEFAULT_POOL_SIZE=50
+    volumes:
+      - ./backend/db/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+    depends_on:
+      - postgres
+    restart: always
+
+  # 4. Primary Relational Store (PostgreSQL 18)
+  postgres:
+    image: postgres:18-alpine
+    container_name: studyml-postgres
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=studyml
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/db/schema.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    command: >
+      postgres -c max_connections=100
+               -c shared_buffers=2GB
+               -c effective_cache_size=6GB
+               -c work_mem=64MB
+               -c maintenance_work_mem=512MB
+               -c checkpoint_completion_target=0.9
+               -c wal_buffers=16MB
+    restart: always
+
+  # 5. Distributed Vector Search Engine (Qdrant)
+  qdrant:
+    image: qdrant/qdrant:v1.12.0
+    container_name: studyml-qdrant
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: always
+
+  # 6. Distributed In-Memory Cache & Atomic Rate Limiter (Redis 7)
+  redis:
+    image: redis:7-alpine
+    container_name: studyml-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --maxmemory 4gb --maxmemory-policy allkeys-lru --tcp-backlog 65535
+    restart: always
+
+  # 7. Dedicated GPU Dynamic Batch Inference Cluster (Triton Inference Server)
+  triton_inference:
+    image: nvcr.io/nvidia/tritonserver:24.01-py3
+    container_name: studyml-triton
+    command: tritonserver --model-repository=/models --strict-model-config=false
+    volumes:
+      - ./models:/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: always
+
+volumes:
+  postgres_data:
+  qdrant_data:
